@@ -55,6 +55,11 @@ database error leaves balances, approvals, purchases, chunks and the delivery
 ledger unchanged. Retries of the same interaction return its original receipt.
 Delivery still needs to be confirmed separately after the items arrive.
 
+In weekly queue mode, owners and registered members can choose **My settlement
+→ Request claim banners** on the pinned panel. Owners can also start the same
+request from **Member management**. Choose the purpose and, if the server allows
+more than one banner per request, enter the quantity. The receipt links to the queue.
+
 Owners can open **My settlement → Other banner purchases** on the pinned panel.
 Choose an available reserve or leftover banner, select how to pay, then review
 the settlement, price and payment method before choosing **Confirm purchase**.

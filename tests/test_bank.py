@@ -36,6 +36,53 @@ def interaction(guild, user=10, admin=False, request_id=100):
 
 
 class BankContract:
+    async def test_management_claim_request_tracks_the_selected_settlement(self):
+        land = await self.land(name="Coppercross")
+        elsewhere = await self.land(owner=11, name="Elsewhere")
+        owner = interaction(self.guild)
+        owner.guild = SimpleNamespace(id=self.guild, name="Server", owner_id=900)
+        owner.user.guild_permissions = owner.permissions
+        owner.edit_original_response = AsyncMock()
+        profile = await profile_card(owner, land_id=land["id"], private=True)
+        await next(b for b in profile["view"].children if b.label == "Member management").callback(owner)
+        management = owner.edit_original_response.await_args.kwargs["view"]
+        request = next(b for b in management.children if getattr(b, "label", None) == "Request claim banners")
+        await request.callback(owner)
+        def private():
+            return owner.followup.send.await_args.kwargs
+        self.assertTrue(private()["ephemeral"])
+        self.assertIn("Coppercross", private()["content"])
+        self.assertIsNone(await db.get_pending_request(land["id"]))
+        choose = private()["view"].choose
+        choose._values = ["builds"]
+        await choose.callback(owner)
+        pending = await db.get_pending_request(land["id"])
+        self.assertEqual((pending["purpose"], pending["chunks_requested"]), ("builds", 1))
+        self.assertIsNone(await db.get_pending_request(elsewhere["id"]))
+        await request.callback(owner)
+        self.assertIn("▸ 1. Coppercross", str(private()["embed"].to_dict()))
+        await weekly.review(self.guild, pending["id"], True)
+        await request.callback(owner)
+        self.assertEqual(private()["embed"].title, "Weekly banner allocation")
+        self.assertIsNone(await db.get_pending_request(land["id"]))
+        await bank.buy_claim(self.guild, 10, request_id=71, allocation_id=pending["id"])
+        await request.callback(owner)
+        self.assertIn("Monday at 00:00 UTC", private()["content"])
+
+        # Staff can manage another land's roster, but only its registered people can request.
+        owner.user.guild_permissions = discord.Permissions(administrator=True)
+        def has_request(card):
+            return any(getattr(b, "label", None) == "Request claim banners" for b in card["view"].children)
+        async def roster():
+            return await member_card(owner, land_id=elsewhere["id"], back=AsyncMock())
+        self.assertFalse(has_request(await roster()))
+        await db.add_member(elsewhere["id"], owner.user.id)
+        self.assertTrue(has_request(await roster()))
+        await db.set_config(self.guild, "claim_mode", "rotation")
+        self.assertFalse(has_request(await roster()))
+        await request.callback(owner)
+        self.assertIn("daily rotation", private()["content"])
+
     async def test_owner_pool_checkout_confirms_price_and_posts_one_bank_receipt(self):
         land = await self.land()
         await db.update_reserve_blocks(self.guild, 4)
@@ -413,7 +460,7 @@ class BankContract:
         await cog.land_info.callback(cog, owner)
         card = owner.followup.send.await_args.kwargs
         actions = {button.label: button for button in card["view"].children}
-        await actions["Request banners"].callback(owner)
+        await actions["Request claim banners"].callback(owner)
         options = owner.followup.send.await_args.kwargs
         self.assertTrue(options["ephemeral"])
         options["view"].choose._values = ["builds"]
@@ -847,7 +894,7 @@ class BankSQLite(BankContract, unittest.IsolatedAsyncioTestCase):
         await db.set_config(self.guild, "max_queue_chunks", "4")
         member = interaction(self.guild, user=44)
         card = await profile_card(member, land_id=land["id"])
-        request = next(btn for btn in card["view"].children if btn.label == "Request banners")
+        request = next(btn for btn in card["view"].children if btn.label == "Request claim banners")
         await request.callback(member)
         choose = member.followup.send.await_args.kwargs["view"].choose
         choose._values = ["vault"]
@@ -866,7 +913,7 @@ class BankSQLite(BankContract, unittest.IsolatedAsyncioTestCase):
         await modal.on_submit(member)
         self.assertIsNone(await db.get_pending_request(land["id"]))
         rotation = await profile_card(member, land_id=land["id"])
-        self.assertNotIn("Request banners", [btn.label for btn in rotation["view"].children])
+        self.assertNotIn("Request claim banners", [btn.label for btn in rotation["view"].children])
         await db.set_config(self.guild, "claim_mode", "weekly")
         await modal.on_submit(member)
         saved = await db.get_pending_request(land["id"])
