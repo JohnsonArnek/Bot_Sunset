@@ -160,6 +160,10 @@ async def member_card(interaction, *, land_id, back, user_id=None, saved_page=No
         embed.description = "Choose a server member to see which actions you can take."
         if roster:
             embed.description += " For someone who has left, open **Saved roster**."
+        if interaction.user.id == land["owner_id"] or interaction.user.id in members:
+            if await db.get_config(interaction.guild_id, "claim_mode") != "rotation":
+                from cogs.settlement_profile import request_button
+                view.add_item(request_button(land_id, row=2))
     else:
         if user_id == land["owner_id"]:
             status = "Settlement owner"
