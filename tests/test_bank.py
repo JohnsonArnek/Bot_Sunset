@@ -68,6 +68,10 @@ class BankContract:
         await bank.buy_claim(self.guild, 10, request_id=71, allocation_id=pending["id"])
         await request.callback(owner)
         self.assertIn("Monday at 00:00 UTC", private()["content"])
+        choose = private()["view"].choose
+        choose._values = ["vault"]
+        await choose.callback(owner)
+        self.assertEqual((await db.get_pending_request(land["id"]))["purpose"], "vault")
 
         # Staff can manage another land's roster, but only its registered people can request.
         owner.user.guild_permissions = discord.Permissions(administrator=True)
@@ -496,6 +500,35 @@ class BankContract:
         visitor.user.guild_permissions = visitor.permissions
         await delivery.callback(visitor)
         self.assertIsNone(visitor.followup.send.await_args.kwargs["embed"])
+
+        # A form opened before purchase cannot queue another week by replay.
+        await options["view"].choose.callback(owner)
+        self.assertIsNone(await db.get_pending_request(land_id))
+        await db.set_config(self.guild, "max_queue_chunks", "2")
+        next_week = next(btn for btn in purchased["view"].children if btn.label == "Request next week’s banners")
+        self.assertNotEqual(next_week.custom_id, delivery.custom_id)
+        await next_week.callback(owner)
+        form = owner.followup.send.await_args.kwargs
+        self.assertTrue(form["ephemeral"])
+        self.assertIn("next week", form["content"])
+        choose = form["view"].choose
+        choose._values = ["vault"]
+        await choose.callback(owner)
+        modal = owner.response.send_modal.await_args.args[0]
+        modal.quantity._value = "2"
+        await modal.on_submit(owner)
+        queued = await db.get_pending_request(land_id)
+        self.assertEqual((queued["purpose"], queued["chunks_requested"]), ("vault", 2))
+        await modal.on_submit(owner)
+        self.assertEqual((await db.get_pending_request(land_id))["id"], queued["id"])
+        with self.assertRaisesRegex(ValueError, "used its weekly purchase"):
+            await weekly.review(self.guild, queued["id"], True)
+        with self.assertRaisesRegex(ValueError, "weekly|this week"):
+            await bank.buy_claim(self.guild, 10, request_id=812)
+        report, = await db.get_all_ledger_status(self.guild, land_id)
+        self.assertEqual((report["outstanding"], report["payments"]["due_ems"]), (1, 7))
+        with patch.object(bank, "now", return_value=AT + timedelta(days=3)):
+            self.assertIsNotNone(await weekly.review(self.guild, queued["id"], True))
 
     async def test_profile_bank_checks_current_officer_and_selected_land_on_each_page(self):
         land = await self.land()
