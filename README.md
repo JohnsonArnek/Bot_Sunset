@@ -59,6 +59,8 @@ In weekly queue mode, owners and registered members can choose **My settlement
 → Request claim banners** on the pinned panel. Owners can also start the same
 request from **Member management**. Choose the purpose and, if the server allows
 more than one banner per request, enter the quantity. The receipt links to the queue.
+After a weekly purchase, **Request next week’s banners** lets the settlement
+join the queue ahead of the Monday UTC reset. **View delivery** shows its existing handover.
 
 Owners can open **My settlement → Other banner purchases** on the pinned panel.
 Choose an available reserve or leftover banner, select how to pay, then review

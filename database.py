@@ -774,7 +774,7 @@ async def is_officer(land_id: int, user_id: int) -> bool:
 # ── Claim request helpers ─────────────────────────────────────────────
 
 async def create_claim_request(land_id: int, chunks_requested: int, purpose: str, *,
-                               guild=None, actor=None, weekly_only=False) -> int | None:
+                               guild=None, actor=None, weekly_only=False, after_purchase_id=None) -> int | None:
     import bank_store
     if guild is None:
         existing_land = await get_land_by_id(land_id)
@@ -803,9 +803,10 @@ async def create_claim_request(land_id: int, chunks_requested: int, purpose: str
                                        "AND (approved_at IS NULL OR approved_at>?) LIMIT 1",
                                        (land_id, (at-timedelta(days=7)).isoformat())):
                     raise ValueError("This settlement already has an offer. Refresh its profile to review it.")
-                if await conn.fetchone("SELECT id FROM purchases WHERE land_id=? AND type='normal' AND purchased_at>=? LIMIT 1",
-                                       (land_id, monday.isoformat())):
-                    raise ValueError("This settlement has already used its weekly purchase. Refresh its profile.")
+                purchase = await conn.fetchone("SELECT id FROM purchases WHERE land_id=? AND type='normal' AND purchased_at>=? "
+                                               "ORDER BY purchased_at DESC LIMIT 1", (land_id, monday.isoformat()))
+                if purchase and purchase["id"] != after_purchase_id:
+                    raise ValueError("This settlement has since used its weekly purchase. Reopen its profile to request for next week.")
             maximum = int(settings.get("max_queue_chunks", DEFAULT_CONFIG["max_queue_chunks"]))
             if not 1 <= chunks_requested <= maximum:
                 raise ValueError(f"Request between 1 and {maximum:,} banners.")

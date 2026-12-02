@@ -43,11 +43,12 @@ def purchase_embed(receipt):
     return embed
 
 
-async def submit_request(interaction, land, chunks, purpose, *, profile_view=None):
+async def submit_request(interaction, land, chunks, purpose, *, profile_view=None, after_purchase_id=None):
     from_profile = profile_view is not None
     try:
         request_id = await db.create_claim_request(land["id"], chunks, purpose, guild=interaction.guild_id,
-                                                   actor=interaction.user.id, weekly_only=from_profile)
+                                                   actor=interaction.user.id, weekly_only=from_profile,
+                                                   after_purchase_id=after_purchase_id)
     except ValueError as exc:
         return await interaction.followup.send(str(exc), ephemeral=True)
     if not request_id:

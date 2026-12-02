@@ -73,9 +73,9 @@ async def delivery_card(interaction, *, land_id):
 class RequestQuantity(discord.ui.Modal, title="Request claim banners"):
     quantity = discord.ui.TextInput(label="Number of banners", default="1", max_length=10)
 
-    def __init__(self, land, purpose):
+    def __init__(self, land, purpose, after_purchase_id):
         super().__init__()
-        self.land, self.purpose = land, purpose
+        self.land, self.purpose, self.after_purchase_id = land, purpose, after_purchase_id
 
     async def on_submit(self, interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
@@ -83,13 +83,14 @@ class RequestQuantity(discord.ui.Modal, title="Request claim banners"):
             count = int(self.quantity.value)
         except ValueError:
             return await interaction.followup.send("Enter a whole number of banners.", ephemeral=True)
-        await submit_request(interaction, self.land, count, self.purpose, profile_view=request_receipt(self.land["id"]))
+        await submit_request(interaction, self.land, count, self.purpose, profile_view=request_receipt(self.land["id"]),
+                             after_purchase_id=self.after_purchase_id)
 
 
 class RequestPurpose(discord.ui.View):
-    def __init__(self, land, maximum):
+    def __init__(self, land, maximum, after_purchase_id):
         super().__init__(timeout=300)
-        self.land, self.maximum = land, maximum
+        self.land, self.maximum, self.after_purchase_id = land, maximum, after_purchase_id
 
     @discord.ui.select(placeholder="Choose the purpose", options=[
         discord.SelectOption(label=label, value=label.lower()) for label in ("Vault", "Builds", "Other")])
@@ -97,9 +98,10 @@ class RequestPurpose(discord.ui.View):
         purpose = select.values[0]
         if self.maximum == 1:
             await interaction.response.defer(ephemeral=True, thinking=True)
-            await submit_request(interaction, self.land, 1, purpose, profile_view=request_receipt(self.land["id"]))
+            await submit_request(interaction, self.land, 1, purpose, profile_view=request_receipt(self.land["id"]),
+                                 after_purchase_id=self.after_purchase_id)
         else:
-            await interaction.response.send_modal(RequestQuantity(self.land, purpose))
+            await interaction.response.send_modal(RequestQuantity(self.land, purpose, self.after_purchase_id))
 
 
 async def request_card(interaction, *, land_id):
@@ -116,12 +118,13 @@ async def request_card(interaction, *, land_id):
         if land["owner_id"] != interaction.user.id:
             return dict(content="This settlement has a banner offer ready for its owner to review.")
         return await owner_offer(interaction, land_id=land_id, request_id=offers[0]["id"])
-    if await db.get_normal_purchase_this_week(land_id, at=bank.now()):
-        return dict(content="This settlement has used its weekly purchase. Requests reopen Monday at 00:00 UTC.")
+    purchase = await db.get_normal_purchase_this_week(land_id, at=bank.now())
     maximum = int(await db.get_config(interaction.guild_id, "max_queue_chunks"))
     prompt = "Choose a purpose to request one banner." if maximum == 1 else f"Choose a purpose, then enter up to {maximum:,} banners."
+    if purchase:
+        prompt = "Queue for next week’s banners. The purchase allowance resets Monday at 00:00 UTC. " + prompt
     name = clip(discord.utils.escape_markdown(land["name"]), 256)
-    return dict(content=f"**{name}** · {prompt}", view=RequestPurpose(land, maximum))
+    return dict(content=f"**{name}** · {prompt}", view=RequestPurpose(land, maximum, purchase["id"] if purchase else None))
 
 
 async def owner_offer(interaction, *, land_id, request_id):
@@ -166,8 +169,9 @@ class ProfileAction(discord.ui.Button):
         await open_card(interaction, self.render, replace=self.replace)
 
 
-def request_button(land_id, *, row=0):
-    return ProfileAction("Request claim banners", partial(request_card, land_id=land_id), primary=True, row=row)
+def request_button(land_id, *, row=0, next_week=False):
+    label = "Request next week’s banners" if next_week else "Request claim banners"
+    return ProfileAction(label, partial(request_card, land_id=land_id), primary=not next_week, row=row)
 
 
 def request_receipt(land_id):
@@ -204,9 +208,10 @@ async def profile_card(interaction, *, land_id, directory_page=None, private=Fal
         view.add_item(ProfileAction("View queue position", partial(queue_position, land_id=land_id), primary=not offers))
     if used:
         status.append("This week’s banner purchase is recorded. Open delivery for handover details.")
-    if not offers and not pending and not used and not rotation:
-        status.append("Weekly request open · choose a purpose to enter the queue.")
-        view.add_item(request_button(land_id))
+    if not offers and not pending and not rotation:
+        if not used:
+            status.append("Weekly request open · choose a purpose to enter the queue.")
+        view.add_item(request_button(land_id, next_week=bool(used)))
     if rotation:
         status.append("This settlement uses the daily rotation.")
     view.add_item(ProfileAction("View delivery", partial(delivery_card, land_id=land_id), primary=bool(used and not offers and not pending)))
