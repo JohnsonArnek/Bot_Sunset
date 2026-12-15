@@ -44,6 +44,8 @@ class SettlementActions(ReportView):
             self.add_item(ReceiptSelect(receipts, selected.receipt_id))
         if land["owner_id"] is None or land["outstanding"] <= 0:
             self.remove_item(self.deliver)
+        if land["owner_id"] is None:
+            self.remove_item(self.owe)
         if not pickup:
             self.remove_item(self.pickup)
         if not purchase:
@@ -58,7 +60,7 @@ class SettlementActions(ReportView):
             self.newer.disabled = page <= 1
 
     async def permitted(self, interaction, action):
-        return (action == "delivery" or interaction.permissions.administrator) and await self.staff_check(interaction)
+        return (action in ("delivery", "owed") or interaction.permissions.administrator) and await self.staff_check(interaction)
 
     async def open_form(self, interaction, action):
         if not await self.interaction_check(interaction):
@@ -70,6 +72,10 @@ class SettlementActions(ReportView):
     @discord.ui.button(label="Record delivery", row=2, style=discord.ButtonStyle.primary)
     async def deliver(self, interaction, button):
         await self.open_form(interaction, "delivery")
+
+    @discord.ui.button(label="Add owed entry", row=3)
+    async def owe(self, interaction, button):
+        await self.open_form(interaction, "owed")
 
     @discord.ui.button(label="Deliver and collect cash", row=2, style=discord.ButtonStyle.success)
     async def pickup(self, interaction, button):
@@ -93,7 +99,11 @@ class SettlementForm(discord.ui.Modal):
         self.report = report
         self.action = action
         purchase = report.purchase
-        if action == "delivery":
+        if action == "owed":
+            title = f"Add owed · {report.land['land_name']}"
+            label = "Extra banners owed · no payment or sale"
+            self.limit = 2_147_483_647
+        elif action == "delivery":
             title = f"Record delivery · {report.land['land_name']}"
             label = "Banners delivered"
             self.limit = report.land["outstanding"]
@@ -105,7 +115,8 @@ class SettlementForm(discord.ui.Modal):
         super().__init__(title=clip(title, 45), timeout=240)
         self.quantity = discord.ui.TextInput(label=label, default="1", max_length=10,
                                              placeholder=f"1–{self.limit:,}")
-        self.note = discord.ui.TextInput(label="Optional ledger note", required=False, max_length=250)
+        self.note = discord.ui.TextInput(label="Correction reason" if action == "owed" else "Optional ledger note",
+                                         required=action == "owed", max_length=250)
         self.add_item(self.quantity)
         self.add_item(self.note)
 
@@ -118,12 +129,18 @@ class SettlementForm(discord.ui.Modal):
             return await interaction.response.send_message(f"Enter a whole quantity from 1 to {self.limit:,}.", ephemeral=True)
         blocks = int(quantity)
         note = self.note.value.strip() or None
+        if self.action == "owed" and not note:
+            return await interaction.response.send_message("Enter a reason for this adjustment.", ephemeral=True)
         report.busy = True
         try:
             await interaction.response.defer()
             if not await report.permitted(interaction, self.action):
                 return await interaction.followup.send("You no longer have permission for this action.", ephemeral=True)
-            if self.action == "delivery":
+            if self.action == "owed":
+                await db.add_ledger_owed(report.selection.land_id, report.guild, blocks, note, interaction.user.id,
+                                         expected_revision=report.land["ledger_revision"])
+                notice = f"Added {blocks:,} banners to the delivery ledger. No purchase or payment was recorded."
+            elif self.action == "delivery":
                 await db.add_ledger_delivered(report.selection.land_id, report.guild, blocks, note, interaction.user.id,
                                               expected_revision=report.land["ledger_revision"])
                 noun = "banner" if blocks == 1 else "banners"

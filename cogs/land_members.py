@@ -16,7 +16,7 @@ LOOKUP_ERRORS = (discord.HTTPException, discord.RateLimited, aiohttp.ClientError
 
 
 async def is_staff(interaction):
-    if not interaction.guild:
+    if not getattr(interaction, "guild", None):
         return False
     if interaction.user.guild_permissions.administrator:
         return True

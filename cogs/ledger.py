@@ -20,6 +20,7 @@ import banner_store
 from cogs.bank import AccountID, reply
 from cogs.banners import payment_text
 from cogs.ledger_actions import SettlementActions, SettlementSelection
+from cogs.private_screen import ScreenLink
 from cogs.report_view import NO_MENTIONS, ReportView, clip
 
 
@@ -137,6 +138,10 @@ async def settlement_embed(land):
     return embed
 
 
+def history_button(land_id):
+    return ScreenLink("Delivery history", partial(history_report, land_id, None, page=1, selection=None), row=4)
+
+
 async def ledger_report(interaction, page, selection):
     if not await _is_staff(interaction):
         raise PermissionError
@@ -169,8 +174,16 @@ async def ledger_report(interaction, page, selection):
                 if pages > 1:
                     footer += f" · Receipts page {receipt_page}/{pages}"
                 embed.set_footer(text=footer)
-            return embed, SettlementActions(interaction, ledger_report, _is_staff, page, land,
-                                            receipts, purchase, pickup, receipt_page, pages)
+            view = SettlementActions(interaction, ledger_report, _is_staff, page, land,
+                                     receipts, purchase, pickup, receipt_page, pages)
+            if land["owner_id"] is not None:
+                from cogs.settlement_profile import profile_card
+                view.add_item(history_button(land["land_id"]))
+                view.add_item(ScreenLink("Settlement", partial(profile_card, land_id=land["land_id"], private=True), row=4))
+            if interaction.permissions.administrator:
+                from cogs.admin_actions import costs_card
+                view.add_item(ScreenLink("Banner purchases", partial(costs_card, land_id=land["land_id"]), row=3))
+            return embed, view
     lands = await db.get_all_ledger_status(guild)
     pages = max(1, (len(lands)+4)//5)
     page = max(1, min(page, pages))

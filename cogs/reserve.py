@@ -9,18 +9,10 @@ from discord.ext import commands
 
 import database as db
 import banner_account
-
-
-async def _is_staff(interaction: discord.Interaction) -> bool:
-    if not interaction.guild:
-        return False
-    if interaction.user.guild_permissions.administrator:
-        return True
-    staff_role_id = await db.get_staff_role_id(interaction.guild_id)
-    if staff_role_id == 0:
-        owner_id = interaction.guild.owner_id or (interaction.guild.owner.id if interaction.guild.owner else None)
-        return interaction.user.id == owner_id
-    return any(r.id == staff_role_id for r in getattr(interaction.user, "roles", []))
+import banner_pools
+from cogs.claim_banners import public_card
+from cogs.land_members import is_staff as _is_staff
+from cogs.report_view import NO_MENTIONS
 
 
 class ReserveCog(commands.GroupCog, name="reserve"):
@@ -33,19 +25,8 @@ class ReserveCog(commands.GroupCog, name="reserve"):
     async def reserve_view(self, interaction: discord.Interaction):
         await interaction.response.defer()
 
-        reserve = await db.get_reserve(interaction.guild_id)
-        available = max(0, reserve["total_blocks"] - reserve["protected_min"])
-
-        embed = discord.Embed(
-            title="🔒 Reserve & Leftover Pool Status",
-            colour=discord.Colour.dark_purple(),
-        )
-        embed.add_field(name="🛒 Leftover Pool (Normal Price)", value=f"{reserve.get('leftover_blocks', 0)} block(s)", inline=False)
-        embed.add_field(name="🔒 Reserve Total (1.5× Price)", value=str(reserve["total_blocks"]), inline=True)
-        embed.add_field(name="🛡️ Protected (Not For Sale)", value=str(reserve["protected_min"]), inline=True)
-        embed.add_field(name="💰 Reserve For Sale", value=str(available), inline=True)
-        embed.set_footer(text="Buy leftovers via /claim buy_leftover (normal price) or reserve via /claim reserve (1.5× price)")
-        await interaction.followup.send(embed=embed)
+        embed, view = await public_card(interaction)
+        await interaction.followup.send(embed=embed, view=view, allowed_mentions=NO_MENTIONS)
 
     @app_commands.command(name="add", description="[Staff] Add or remove blocks from the reserve pool")
     @app_commands.describe(amount="Number of blocks to add (or negative to remove)")
@@ -58,15 +39,10 @@ class ReserveCog(commands.GroupCog, name="reserve"):
         if amount == 0:
             return await interaction.followup.send("❌ Amount cannot be 0.", ephemeral=True)
 
-        reserve = await db.get_reserve(interaction.guild_id)
-        if reserve["total_blocks"] + amount < 0:
-            return await interaction.followup.send(
-                f"❌ Cannot remove {abs(amount)} blocks — current reserve is only {reserve['total_blocks']}.",
-                ephemeral=True,
-            )
-
-        await db.add_reserve_blocks(interaction.guild_id, amount)
-        new_reserve = await db.get_reserve(interaction.guild_id)
+        try:
+            new_reserve = await banner_pools.adjust(interaction.guild_id, "reserve", amount, relative=True)
+        except ValueError as exc:
+            return await interaction.followup.send(str(exc), ephemeral=True)
 
         action_str = f"Added **{amount}** block(s) to" if amount > 0 else f"Removed **{abs(amount)}** block(s) from"
         embed = discord.Embed(
@@ -74,7 +50,7 @@ class ReserveCog(commands.GroupCog, name="reserve"):
             colour=discord.Colour.green() if amount > 0 else discord.Colour.orange(),
             description=f"{action_str} the reserve.",
         )
-        embed.add_field(name="New Total", value=str(new_reserve["total_blocks"]), inline=True)
+        embed.add_field(name="New Total", value=str(new_reserve.reserve), inline=True)
         embed.set_footer(text=f"Updated by {interaction.user.display_name}")
         await interaction.followup.send(embed=embed)
 
@@ -119,7 +95,10 @@ class ReserveCog(commands.GroupCog, name="reserve"):
         if amount < 0:
             return await interaction.followup.send("❌ Leftover blocks cannot be negative.", ephemeral=True)
 
-        await db.update_leftover_blocks(interaction.guild_id, amount)
+        try:
+            await banner_pools.adjust(interaction.guild_id, "leftovers", amount)
+        except ValueError as exc:
+            return await interaction.followup.send(str(exc), ephemeral=True)
 
         embed = discord.Embed(
             title="🛒 Leftover Pool Updated",
@@ -138,11 +117,12 @@ class ReserveCog(commands.GroupCog, name="reserve"):
         if not await _is_staff(interaction):
             return await interaction.followup.send("🔒 Staff only.", ephemeral=True)
 
-        reserve = await db.get_reserve(interaction.guild_id)
-        current = reserve.get("leftover_blocks", 0)
-        new_total = max(0, current + amount)
-
-        await db.update_leftover_blocks(interaction.guild_id, new_total)
+        try:
+            result = await banner_pools.adjust(interaction.guild_id, "leftovers", amount, relative=True)
+        except ValueError as exc:
+            return await interaction.followup.send(str(exc), ephemeral=True)
+        new_total = result.leftovers
+        current = new_total - amount
 
         change_str = f"+{amount}" if amount > 0 else str(amount)
         embed = discord.Embed(
@@ -166,8 +146,10 @@ class ReserveCog(commands.GroupCog, name="reserve"):
         if amount < 0:
             return await interaction.followup.send("❌ Protected minimum cannot be negative.", ephemeral=True)
 
-        await db.update_protected_min(interaction.guild_id, amount)
-        await db.set_config(interaction.guild_id, "protected_min", str(amount))
+        try:
+            await banner_pools.adjust(interaction.guild_id, "minimum", amount)
+        except ValueError as exc:
+            return await interaction.followup.send(str(exc), ephemeral=True)
 
         embed = discord.Embed(
             title="🛡️ Protected Reserve Updated",

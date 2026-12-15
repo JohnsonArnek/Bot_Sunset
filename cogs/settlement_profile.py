@@ -10,10 +10,12 @@ import database as db
 import models
 import weekly_claims as weekly
 from cogs.bank_screens import account_card
+from cogs.private_screen import ScreenLink
 from cogs.banner_checkout import pool_card
 from cogs.claims import submit_request
 from cogs.land_members import is_staff, member_card
-from cogs.ledger import can_read_land, settlement_embed
+from cogs.ledger import can_read_land, settlement_embed, ledger_report, history_button
+from cogs.settlement_admin import settings
 from cogs.queue_cog import queue_card
 from cogs.report_view import NO_MENTIONS, clip
 from cogs.weekly_offers import offer_card
@@ -64,10 +66,20 @@ async def delivery_card(interaction, *, land_id):
     land = await selected_land(interaction.guild_id, land_id)
     if not await can_read_land(interaction, land):
         raise ValueError("Only the settlement owner, officers or staff can view its delivery ledger.")
+    if await is_staff(interaction):
+        embed, view = await ledger_report(interaction, 1, land_id)
+        return dict(embed=embed, view=view)
     rows = await db.get_all_ledger_status(interaction.guild_id, land_id)
     if not rows:
         raise ValueError("This settlement is no longer registered here.")
-    return dict(embed=await settlement_embed(rows[0]))
+    view = discord.ui.View(timeout=600)
+    view.add_item(history_button(land_id))
+    return dict(embed=await settlement_embed(rows[0]), view=view)
+
+
+async def settings_card(interaction, *, land_id=None):
+    embed, view = await settings(interaction, land_id=land_id)
+    return dict(embed=embed, view=view)
 
 
 class RequestQuantity(discord.ui.Modal, title="Request claim banners"):
@@ -193,13 +205,16 @@ async def profile_card(interaction, *, land_id, directory_page=None, private=Fal
     used = await db.get_normal_purchase_this_week(land_id, at=bank.now())
     embed = discord.Embed(title=clip(land["name"], 256), colour=discord.Colour.teal())
     view = discord.ui.View(timeout=900)
+    owner = interaction.user.id == land["owner_id"]
+    staff = await is_staff(interaction)
     status = []
     if offers:
         row = offers[0]
         blocks, price = row["chunks_requested"], row["price"]
         noun = "banner" if blocks == 1 else "banners"
         status.append(f"**{blocks:,} {noun} offered** · {price:,} ems each · **{blocks*price:,} ems total**")
-        view.add_item(ProfileAction("Review offer", partial(owner_offer, land_id=land_id, request_id=row["id"]), primary=True))
+        if not private or owner:
+            view.add_item(ProfileAction("Review offer", partial(owner_offer, land_id=land_id, request_id=row["id"]), primary=True))
     if pending:
         days = models.days_in_queue(pending["requested_at"])
         score = models.queue_score(land["chunks"], member_count, days,
@@ -208,14 +223,16 @@ async def profile_card(interaction, *, land_id, directory_page=None, private=Fal
         view.add_item(ProfileAction("View queue position", partial(queue_position, land_id=land_id), primary=not offers))
     if used:
         status.append("This week’s banner purchase is recorded. Open delivery for handover details.")
-    if not offers and not pending and not rotation:
+    if not offers and not pending and not rotation and (not private or owner or interaction.user.id in members):
         if not used:
             status.append("Weekly request open · choose a purpose to enter the queue.")
         view.add_item(request_button(land_id, next_week=bool(used)))
     if rotation:
         status.append("This settlement uses the daily rotation.")
-    view.add_item(ProfileAction("View delivery", partial(delivery_card, land_id=land_id), primary=bool(used and not offers and not pending)))
-    view.add_item(ProfileAction("Settlement bank", partial(account_card, land_id=land_id)))
+    if not private or owner or staff or interaction.user.id in officers:
+        view.add_item(ProfileAction("View delivery", partial(delivery_card, land_id=land_id), primary=bool(used and not offers and not pending)))
+    if not private or owner or interaction.permissions.administrator or interaction.user.id in officers:
+        view.add_item(ProfileAction("Settlement bank", partial(account_card, land_id=land_id)))
     embed.description = "\n".join(status)
     embed.add_field(name="Land", value=f"{land['chunks']:,} chunks · {member_count:,} members")
     embed.add_field(name="Banner prices", value=f"{models.price_tier_label(land['chunks'], full)} · reserve {models.reserve_price(full):,} ems")
@@ -234,6 +251,11 @@ async def profile_card(interaction, *, land_id, directory_page=None, private=Fal
         view.add_item(ProfileAction("Other banner purchases", purchases, row=2, replace=private))
     view.add_item(ProfileAction("Member management", partial(member_card, land_id=land_id, back=refresh),
                                 row=1, replace=private))
+    if owner or staff:
+        view.add_item(ProfileAction("Settlement settings", partial(settings_card, land_id=land_id), row=2))
+    if private and interaction.permissions.administrator:
+        from cogs.admin_actions import costs_card
+        view.add_item(ScreenLink("Banner purchases", partial(costs_card, land_id=land_id), row=2))
     view.add_item(ProfileAction("Refresh", refresh, row=1, replace=private))
     if directory_page is not None:
         view.add_item(ProfileAction("Back to list", partial(directory_card, page=directory_page, private=True), row=1, replace=private))
@@ -271,10 +293,12 @@ async def directory_card(interaction, *, page=1, private=False, manage_rosters=F
     embed = discord.Embed(title=title, colour=discord.Colour.teal())
     if not rows:
         embed.description = "No settlements registered yet."
-        return dict(embed=embed, view=None)
     for row in rows:
         embed.add_field(name=clip(row["name"], 256), value=f"<@{row['owner_id']}> · {row['chunks']:,} chunks · {row['member_count']:,} members", inline=False)
     embed.set_footer(text=f"Page {page}/{pages} · {count['n']} settlements")
     view = PageView(partial(directory_card, private=True, manage_rosters=manage_rosters), page, page < pages, private=private)
-    view.add_item(LandSelect(rows, page, private, manage_rosters))
-    return dict(embed=embed, view=view)
+    if rows:
+        view.add_item(LandSelect(rows, page, private, manage_rosters))
+    if not manage_rosters and await is_staff(interaction):
+        view.add_item(ProfileAction("Create settlement", settings_card, row=1, primary=True))
+    return dict(embed=embed, view=view if view.children else None)

@@ -231,7 +231,10 @@ async def other_banner_offers(guild, actor, land_id):
             raise ValueError("Only the current owner can buy banners for this settlement.")
         reserve = await conn.fetchone("SELECT * FROM reserve WHERE guild_id=?", (guild,))
         full = await banner_store.unit_cost(conn, guild)
-    return land["name"], {kind: _claim_price(kind, land["chunks"], full) for kind in ("reserve", "leftover") if _pool_stock(reserve, kind) > 0}
+    return land["name"], {
+        kind: (_pool_stock(reserve, kind), _claim_price(kind, land["chunks"], full))
+        for kind in ("reserve", "leftover")
+    }
 
 
 async def buy_claim(guild, actor, *, request_id, payment="manual", kind="normal",

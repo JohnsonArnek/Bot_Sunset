@@ -6,8 +6,9 @@ import database as db
 import weekly_claims as weekly
 from cogs.bank_screens import account_card
 from cogs.land_members import member_card
+from cogs.ledger import ledger_report
 from cogs.report_view import NO_MENTIONS
-from cogs.settlement_profile import directory_card, profile_card
+from cogs.settlement_profile import delivery_card, directory_card, profile_card
 from cogs.weekly_offers import send_offer_cards
 
 
@@ -15,12 +16,37 @@ async def send_card(interaction, render):
     card = await render(interaction)
     if isinstance(card, tuple):
         card = dict(embed=card[0], view=card[1])
-    await interaction.followup.send(**card, ephemeral=True, allowed_mentions=NO_MENTIONS)
+    card["allowed_mentions"] = NO_MENTIONS
+    await interaction.followup.send(**card, ephemeral=True)
 
 
 async def resolve_shortcut(interaction, book, slug, books):
     """Reading an article checks availability. Only invoking its callback opens the screen."""
-    if book == "admin" and book in books and interaction.permissions.administrator:
+    if book not in books:
+        return None
+    if (book, slug) == ("citizens", "getting-started"):
+        from cogs.attention import attention_card
+        return "Needs my attention", partial(send_card, render=attention_card)
+    if book == "civil":
+        from cogs.attention import staff_screen
+        if slug == "registering-settlements":
+            return "Settlements", partial(send_card, render=partial(staff_screen, screen="lands"))
+        if slug == "approving-claim-requests":
+            return "Claim queue", partial(send_card, render=partial(staff_screen, screen="queue"))
+        if slug == "reserve-and-weekly-distribution":
+            from cogs.claim_banners import management
+            return "Claim banners", partial(send_card, render=management)
+        if slug == "civil-settings-and-ledger":
+            return "Delivery ledger", partial(send_card, render=partial(ledger_report, page=1, selection=None))
+    if (book, slug) == ("settlements", "tracking-deliveries"):
+        if "civil" in books:
+            return "Delivery ledger", partial(send_card, render=partial(ledger_report, page=1, selection=None))
+        land = await db.get_land_for_user(interaction.guild_id, interaction.user.id, include_officers=True)
+        if land and (land["owner_id"] == interaction.user.id or
+                     await db.is_officer(land["id"], interaction.user.id)):
+            return "View delivery", partial(send_card, render=partial(delivery_card, land_id=land["id"]))
+        return "Settlements", partial(send_card, render=partial(directory_card, private=True))
+    if book == "admin" and interaction.permissions.administrator:
         # The dashboard itself opens the handbook browser.
         from cogs.admin_panel import SCREENS, panel_card
         screen = {"appointing-officials": "Officials", "creating-claim-banners": "Banner costs",

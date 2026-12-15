@@ -10,6 +10,7 @@ from discord.ext import commands
 import database as db
 from cogs.land_members import apply_change, is_staff as _is_staff
 from cogs.report_view import NO_MENTIONS
+from cogs.settlement_admin import refresh_rotation
 from cogs.settlement_profile import directory_card, profile_card
 
 
@@ -41,7 +42,10 @@ class LandCog(commands.GroupCog, name="land"):
                 f"❌ A land named **{name}** already exists on this server.", ephemeral=True
             )
 
-        land_id = await db.create_land(interaction.guild_id, name, owner.id, chunks)
+        try:
+            land_id = (await db.register_land(interaction.guild_id, name, owner.id, chunks))["id"]
+        except ValueError as exc:
+            return await interaction.followup.send(str(exc), ephemeral=True)
         embed = discord.Embed(title="🏰 Land Created", colour=discord.Colour.green())
         embed.add_field(name="Name", value=name, inline=True)
         embed.add_field(name="Owner", value=owner.mention, inline=True)
@@ -250,16 +254,18 @@ class LandCog(commands.GroupCog, name="land"):
             )
 
         old_owner_id = land["owner_id"]
-        # If new owner was listed as a normal member, remove them from members list
-        await db.remove_member(land["id"], new_owner.id)
-        # Update land owner
-        await db.update_land_owner(land["id"], new_owner.id)
+        try:
+            await db.revise_land(interaction.guild_id, interaction.user.id, land, "owner_id", new_owner.id,
+                                 staff=is_staff)
+        except ValueError as exc:
+            return await interaction.followup.send(str(exc), ephemeral=True)
+        warning = await refresh_rotation(interaction)
 
         embed = discord.Embed(title="👑 Land Ownership Transferred", colour=discord.Colour.purple())
         embed.add_field(name="Land", value=land["name"], inline=True)
         embed.add_field(name="Previous Owner", value=f"<@{old_owner_id}>", inline=True)
         embed.add_field(name="New Owner", value=new_owner.mention, inline=True)
-        embed.set_footer(text=f"Transferred by {interaction.user.display_name}")
+        embed.set_footer(text=f"Transferred by {interaction.user.display_name}{warning}")
         await interaction.followup.send(embed=embed)
 
     @app_commands.command(name="delete", description="[Staff] Delete a registered land")

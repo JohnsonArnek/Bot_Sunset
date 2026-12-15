@@ -13,8 +13,10 @@ import quest_submissions
 from cogs import (attention, bank_screens, handbook_browser, honours, ledger, quest_browser,
                   quest_reviews, queue_cog, settlement_profile, war, war_plans)
 from cogs.admin_actions import AdminScreen, authorized, costs_card, officials_card
+from cogs.claim_banners import management as claim_banners
 from cogs.config import VALID_KEYS
-from cogs.report_view import NO_MENTIONS, clip
+from cogs.private_screen import open_private
+from cogs.report_view import clip
 
 
 log = logging.getLogger("claims-bot")
@@ -55,7 +57,7 @@ async def distribution_card(interaction, *, page=1):
                           description=f"Claim mode · **{clip(discord.utils.escape_markdown(mode), 100)}**")
     available = max(0, reserve["total_blocks"] - reserve["protected_min"])
     embed.add_field(name="Reserve", value=f"**{available:,}** available · {reserve['total_blocks']:,} total"
-                    f" · {reserve['protected_min']:,} protected\nNormal-price leftovers · **{reserve['leftover_blocks']:,}**",
+                    f" · protected minimum {reserve['protected_min']:,}\nNormal-price leftovers · **{reserve['leftover_blocks']:,}**",
                     inline=False)
     status = "No active auction."
     if auction:
@@ -70,6 +72,7 @@ async def distribution_card(interaction, *, page=1):
     view = AdminScreen(interaction)
     view.pages(distribution_card, page, len(order) > 10, row=0)
     view.button("Server settings", settings_card, row=1)
+    view.button("Claim banners", claim_banners, row=1)
     return embed, view
 
 
@@ -81,6 +84,7 @@ async def queue_screen(interaction):
 SCREENS = {
     "Needs attention": attention.attention_card,
     "Claim queue": queue_screen,
+    "Claim banners": claim_banners,
     "Delivery ledger": partial(ledger.ledger_report, page=1, selection=None),
     "Settlements": partial(settlement_profile.directory_card, private=True),
     "Bank accounts": bank_screens.directory_card,
@@ -98,7 +102,7 @@ SCREENS = {
     "Handbooks": handbook_browser.render,
 }
 QUICK = (
-    ("Needs attention", "Claim queue", "Delivery ledger"),
+    ("Needs attention", "Claim queue", "Claim banners", "Delivery ledger"),
     ("Settlements", "Bank accounts", "Banner costs"),
     ("Open quests", "Officials", "Military depots"),
 )
@@ -107,15 +111,15 @@ RELATED = {
     "acclimation": ("Officials", "Honours", "Deed reviews"),
     "auction": ("Distribution", "Treasury"),
     "bank": ("Bank accounts", "Treasury", "Banner costs"),
-    "banner": ("Banner costs", "Delivery ledger", "Treasury"),
-    "claim": ("Claim queue", "Settlements", "Distribution", "Banner costs"),
+    "banner": ("Claim banners", "Banner costs", "Delivery ledger", "Treasury"),
+    "claim": ("Claim queue", "Claim banners", "Settlements", "Distribution", "Banner costs"),
     "config": ("Server settings", "Distribution"),
     "land": ("Settlements", "Member management", "Bank accounts"),
     "ledger": ("Delivery ledger", "Banner costs", "Bank accounts"),
     "library": ("Settlements", "Handbooks"),
     "quest": ("Open quests", "Deed reviews", "Officials"),
     "queue": ("Claim queue", "Settlements"),
-    "reserve": ("Distribution", "Banner costs"),
+    "reserve": ("Claim banners", "Distribution", "Banner costs"),
     "rotation": ("Distribution", "Server settings"),
     "sunset": ("Needs attention", "Handbooks", "Server settings"),
     "war": ("Military depots", "Transport"),
@@ -128,23 +132,6 @@ def command_groups(tree):
         if isinstance(command, app_commands.Command):
             groups.setdefault(command.qualified_name.split()[0], []).append(command)
     return groups
-
-
-async def open_private(interaction, render):
-    await interaction.response.defer(ephemeral=True, thinking=True)
-    try:
-        card = await render(interaction)
-        if isinstance(card, tuple):
-            card = dict(embed=card[0], view=card[1])
-    except (LookupError, PermissionError):
-        card = dict(content="This screen is unavailable to you. Refresh the panel and try again.")
-    except ValueError as exc:
-        card = dict(content=str(exc))
-    except Exception as exc:
-        log.warning("Admin screen unavailable (%s)", type(exc).__name__)
-        card = dict(content="Unable to load this screen. Try again from `/admin panel`.")
-    card["allowed_mentions"] = NO_MENTIONS
-    await interaction.edit_original_response(**card)
 
 
 class Launch(discord.ui.Button):

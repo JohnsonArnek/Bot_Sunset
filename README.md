@@ -10,16 +10,65 @@ so you can return to the same panel.
 
 | Start here | What you can do |
 | --- | --- |
-| Needs attention, Claim queue, Delivery ledger | Review work, approve or deny requests, record deliveries and confirm cash payments |
+| Needs attention, Claim queue, Claim banners, Delivery ledger | Review claims, manage reserve and leftover stock, record deliveries and confirm cash payments |
 | Settlements, Bank accounts, Banner costs | Open a land, manage accounts, inspect purchase receipts and follow them to the settlement ledger |
 | Open quests, Officials, Military depots | Manage quests, appoint or dismiss Hands and Tribunes, manage stock and plan transport |
 | More screens | Open member management, treasury, distribution, deed reviews, honours, transport, server settings or handbooks |
 
 **Browse commands by group** lists the registered slash commands, their required
 inputs and shortcuts to related screens. The directory includes commands that
-still need to be typed, such as `/config set`, `/banner create`, auction and
+still need to be typed, such as `/config set`, auction and
 rotation changes, and server resets. Opening a group runs none of its commands.
 Individual screens retain their normal permissions and confirmations.
+
+## Settlement administration
+
+Open **Start here → Needs my attention**. Staff see shortcuts to **Settlements**,
+**Claim queue**, **Claim banners** and **Delivery ledger** even when their list is empty. Selecting
+an item opens a separate private screen. Refresh the list after completing work.
+
+| Screen | Available actions |
+| --- | --- |
+| Settlements | Staff can register a settlement by choosing its owner, name and starting chunks. |
+| Settlement settings | Staff can set territory and additional residents or enter a change such as `+3` or `-2`. Additional residents count toward population without changing Discord membership. |
+| Transfer ownership | Staff or the owner can review and confirm a new owner. The bank, delivery history and purchases stay with the settlement. |
+| View delivery | Owners and officers can browse delivery history. Staff can record deliveries and add owed entries with a correction reason. |
+| Banner purchases | Administrators can open a settlement's receipts from its private profile or ledger. Review the quantity, payment method and exact bank changes before confirming creation. |
+
+Recording creation alone leaves delivery outstanding. To hand over banners and
+receive payment together, use **Deliver and collect cash** in the ledger.
+**Confirm cash only** settles the selected purchase without recording delivery.
+
+Staff see a single summary for pending claims. Normal weekly allocation remains
+automatic. Offers appear for their owner and also for staff in the final 48 hours.
+Staff can inspect auctions in their final 24 hours, after the deadline, or when
+automation is disabled or the closing time is invalid. Administrators also see
+uncreated purchases, including bank-paid receipts. Alerts appear on demand and
+do not send any additional messages.
+
+## Claim banner inventory
+
+Open **Claim banners** from `/admin panel` or **Needs my attention**. Anyone
+can check current stock with `/reserve view`. **Open privately** gives staff the
+management screen. **Buy banners** takes settlement owners to checkout.
+The private report and checkout both have **Refresh**. Checkout shows how many
+banners are available in each pool and what the settlement would pay for one.
+
+The total is reserve plus leftovers. Reserve banners above the protected
+minimum sell at the reserve price. Leftovers sell at the settlement's normal
+price. A live auction shares the reserve pool and deducts its winners at
+settlement. Pending requests, open weekly offers and undelivered purchases
+are shown separately. The public account estimates unsold production independently.
+
+- Use **Edit reserve**, **Edit leftovers** or **Protected minimum**. Enter
+  `10` to set the count, `+3` to add three, or `-2` to subtract two.
+- Move banners between pools to reclassify them without changing the total.
+  Protected banners cannot move into the leftover pool.
+- **Free grant** lets staff choose a settlement and confirm one free reserve
+  allocation. The existing strategic grant rules apply.
+- Every change shows a preview. If someone buys a banner or changes stock
+  before confirmation, the screen reloads current counts for another review.
+  A correction or move has no effect on sales, payments or deliveries.
 
 ## Discord handbooks
 
@@ -86,8 +135,9 @@ join the queue ahead of the Monday UTC reset. **View delivery** shows its existi
 Owners can open **My settlement → Other banner purchases** on the pinned panel.
 Choose an available reserve or leftover banner, select how to pay, then review
 the settlement, price and payment method before choosing **Confirm purchase**.
-Each purchase is for one banner. Reserve stock at the protected minimum stays
-off the menu. Weekly offers have their own **Review offer** button.
+Each purchase is for one banner. The available count excludes protected stock.
+Only pools with stock for sale have a buy button. Weekly offers have their own
+**Review offer** button.
 
 Land accounts follow the stable land ID across ownership changes. Deleting a land
 or using `/sunset nuke` does not delete its bank history or money; administrators
