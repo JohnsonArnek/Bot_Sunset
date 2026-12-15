@@ -74,7 +74,15 @@ async def public_card(i):
 
 
 async def open_for_reader(i):
-    return await management(i) if await is_staff(i) else await public_card(i)
+    if await is_staff(i):
+        return await management(i)
+    embed = await inventory(await pools.read(i.guild_id))
+    embed.set_footer(text="Private stock report · Refresh to check current counts")
+    view = Menu(i)
+    view.button("Refresh", open_for_reader)
+    if await db.get_land_by_owner(i.guild_id, i.user.id):
+        view.add_item(ScreenLink("Buy banners", owner_checkout))
+    return embed, view
 
 
 async def management(i):

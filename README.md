@@ -51,6 +51,8 @@ do not send any additional messages.
 Open **Claim banners** from `/admin panel` or **Needs my attention**. Anyone
 can check current stock with `/reserve view`. **Open privately** gives staff the
 management screen. **Buy banners** takes settlement owners to checkout.
+The private report and checkout both have **Refresh**. Checkout shows how many
+banners are available in each pool and what the settlement would pay for one.
 
 The total is reserve plus leftovers. Reserve banners above the protected
 minimum sell at the reserve price. Leftovers sell at the settlement's normal
@@ -133,8 +135,9 @@ join the queue ahead of the Monday UTC reset. **View delivery** shows its existi
 Owners can open **My settlement → Other banner purchases** on the pinned panel.
 Choose an available reserve or leftover banner, select how to pay, then review
 the settlement, price and payment method before choosing **Confirm purchase**.
-Each purchase is for one banner. Reserve stock at the protected minimum stays
-off the menu. Weekly offers have their own **Review offer** button.
+Each purchase is for one banner. The available count excludes protected stock.
+Only pools with stock for sale have a buy button. Weekly offers have their own
+**Review offer** button.
 
 Land accounts follow the stable land ID across ownership changes. Deleting a land
 or using `/sunset nuke` does not delete its bank history or money; administrators

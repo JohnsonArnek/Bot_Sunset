@@ -12,15 +12,19 @@ from cogs.report_view import clip
 
 async def pool_card(interaction, land_id, back):
     try:
-        name, offers = await bank.other_banner_offers(interaction.guild_id, interaction.user.id, land_id)
+        name, stock = await bank.other_banner_offers(interaction.guild_id, interaction.user.id, land_id)
     except ValueError as exc:
         return discord.Embed(description=str(exc)), None
     name = clip(discord.utils.escape_markdown(name), 256)
     embed = discord.Embed(title="Other banner purchases", description=name, colour=discord.Colour.gold())
-    for kind, price in offers.items():
-        embed.add_field(name=f"{kind.title()} banner", value=f"{price:,} ems · 1 banner")
-    if not offers:
-        embed.add_field(name="Availability", value="No reserve or leftover banners are available for purchase.")
+    offers = {}
+    for kind, (count, price) in stock.items():
+        value = f"**{count:,} available**"
+        if count > 0:
+            offers[kind] = price
+            value += f" · {price:,} ems each" if price else " · Free"
+        embed.add_field(name=f"{kind.title()} banners", value=value)
+    embed.set_footer(text="Buy one banner at a time · Protected reserves are excluded")
     return embed, PoolView(interaction, land_id, name, offers, back)
 
 
@@ -53,7 +57,11 @@ class PoolView(PrivateScreen):
     async def leftover(self, interaction, button):
         await self.choose(interaction, "leftover")
 
-    @discord.ui.button(label="Back to settlement")
+    @discord.ui.button(label="Refresh", row=1)
+    async def refresh(self, interaction, button):
+        await self.replace(interaction, partial(pool_card, land_id=self.land_id, back=self.back))
+
+    @discord.ui.button(label="Back to settlement", row=1)
     async def home(self, interaction, button):
         async def profile(i):
             card = await self.back(i)

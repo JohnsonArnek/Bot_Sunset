@@ -2,10 +2,7 @@
 
 import asyncio
 from datetime import timedelta
-import tempfile
-from pathlib import Path
 from types import SimpleNamespace
-import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 import discord
@@ -19,8 +16,9 @@ from cogs.admin_actions import costs_card, receipt_card
 from cogs.attention import attention_card
 from cogs.settlement_admin import settings
 from cogs.settlement_profile import delivery_card, directory_card, profile_card
+from screen_database import ScreenDatabase
 from test_admin_panel import admin, button, posted
-from test_bank import BankContract
+from test_bank import AT, BankContract
 from test_start_panel import reader
 
 
@@ -32,36 +30,32 @@ def person(i, member=22):
     return SimpleNamespace(id=member, bot=False, guild=i.guild)
 
 
-class SettlementWorkflows(unittest.IsolatedAsyncioTestCase):
-    guild = 100
+class SettlementWorkflows(ScreenDatabase):
     land = BankContract.land
     approval = BankContract.approval
     deposit = BankContract.deposit
     balance = BankContract.balance
 
     async def asyncSetUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.enterContext(patch.object(db, "IS_POSTGRES", False))
-        self.enterContext(patch.object(db, "DB_PATH", str(Path(temp.name) / "screen.db")))
-        await db.init_db()
-        await db.set_config(100, "staff_role_id", "77")
-        self.staff = reader(20, roles=(77,))
+        await super().asyncSetUp()
+        self.enterContext(patch.object(bank, "now", return_value=AT))
+        await db.set_config(self.guild, "staff_role_id", "77")
+        self.staff = reader(20, guild=self.guild, roles=(77,))
         self.staff.guild.get_member = Mock(return_value=SimpleNamespace(bot=False))
-        self.admin = admin()
-        self.owner = reader(10)
+        self.admin = admin(guild=self.guild)
+        self.owner = reader(10, guild=self.guild)
 
     async def purchase(self, *, payment="manual"):
         land = await self.land(chunks=26)
         await self.approval(land)
         if payment == "bank":
             await self.deposit(37, land_name=land["name"])
-        receipt = await bank.buy_claim(100, 10, request_id=5, payment=payment)
+        receipt = await bank.buy_claim(self.guild, 10, request_id=5, payment=payment)
         return land, receipt["operation_id"]
 
     async def test_empty_directory_create_preview_and_duplicate_guards(self):
         i = self.staff
-        self.assertIsNone((await directory_card(reader()))["view"])
+        self.assertIsNone((await directory_card(reader(guild=self.guild)))["view"])
         view = (await directory_card(i, private=True))["view"]
         await button(view, "Create settlement").callback(i)
         picker = i.followup.send.await_args.kwargs["view"].children[0]
@@ -71,15 +65,15 @@ class SettlementWorkflows(unittest.IsolatedAsyncioTestCase):
         form = i.response.send_modal.await_args.args[0]
         form.name._value, form.chunks._value = "Coppercross", "18"
         await form.on_submit(i)
-        self.assertIsNone(await db.get_land_by_owner(100, 22))
+        self.assertIsNone(await db.get_land_by_owner(self.guild, 22))
         await button(posted(i)["view"], "Confirm").callback(i)
         self.assertEqual(posted(i)["embed"].title, "Coppercross")
-        self.assertEqual((await db.get_land_by_owner(100, 22))["chunks"], 18)
+        self.assertEqual((await db.get_land_by_owner(self.guild, 22))["chunks"], 18)
         with self.assertRaises(ValueError):
-            await db.register_land(100, "coppercross", 24, 0)
+            await db.register_land(self.guild, "coppercross", 24, 0)
         with self.assertRaises(ValueError):
-            await db.register_land(100, "Another", 22, 0)
-        await db.register_land(101, "Coppercross", 22, 0)
+            await db.register_land(self.guild, "Another", 22, 0)
+        await db.register_land(self.other_guild, "Coppercross", 22, 0)
 
     async def test_count_edits_require_live_staff_and_prevent_lost_updates(self):
         land, i = await self.land(), self.staff
@@ -107,7 +101,7 @@ class SettlementWorkflows(unittest.IsolatedAsyncioTestCase):
         self.assertIn("permission", posted(i)["content"])
         self.assertEqual(await db.get_member_count(land["id"]), 7)
         with self.assertRaises(ValueError):
-            await db.revise_land(101, 20, land, "chunks", 55, staff=True)
+            await db.revise_land(self.other_guild, 20, land, "chunks", 55, staff=True)
 
     async def test_transfer_moves_authority_without_moving_funds_or_creating_two_owners(self):
         land = await self.land()
@@ -124,19 +118,19 @@ class SettlementWorkflows(unittest.IsolatedAsyncioTestCase):
         picker = posted(i)["view"].children[0]
         picker._values = [person(i)]
         await picker.callback(i)
-        self.assertIsNone(await db.get_land_by_owner(100, 22))
+        self.assertIsNone(await db.get_land_by_owner(self.guild, 22))
         await button(posted(i)["view"], "Confirm transfer").callback(i)
-        self.assertEqual((await db.get_land_by_owner(100, 22))["id"], land["id"])
+        self.assertEqual((await db.get_land_by_owner(self.guild, 22))["id"], land["id"])
         self.assertEqual(await self.balance(land_name=land["name"]), 60)
         self.assertFalse(await db.get_officers(land["id"]))
         self.assertFalse(await db.get_members(land["id"]))
-        rotation.refresh_allowed_reactors.assert_awaited_once_with(100)
+        rotation.refresh_allowed_reactors.assert_awaited_once_with(self.guild)
         with self.assertRaises(ValueError):
             await settings(i, land_id=land["id"])
         with self.assertRaises(ValueError):
-            await db.revise_land(100, 900, land, "owner_id", 24, staff=True)
-        results = await asyncio.gather(db.register_land(100, "West", 32, 0),
-                                       db.register_land(100, "East", 32, 0), return_exceptions=True)
+            await db.revise_land(self.guild, 900, land, "owner_id", 24, staff=True)
+        results = await asyncio.gather(db.register_land(self.guild, "West", 32, 0),
+                                       db.register_land(self.guild, "East", 32, 0), return_exceptions=True)
         self.assertEqual(sum(isinstance(r, ValueError) for r in results), 1)
 
     async def test_profile_delivery_and_history_obey_roles(self):
@@ -163,7 +157,7 @@ class SettlementWorkflows(unittest.IsolatedAsyncioTestCase):
         correction.quantity._value, correction.note._value = "2", "Correction"
         await correction.on_submit(i)
         self.assertEqual((await db.get_ledger_balance(key))["outstanding"], 3)
-        self.assertEqual((await db.get_all_ledger_status(100, key))[0]["payments"]["due_ems"], 37)
+        self.assertEqual((await db.get_all_ledger_status(self.guild, key))[0]["payments"]["due_ems"], 37)
         i.user.roles = []
         with self.assertRaises(ValueError):
             await delivery_card(i, land_id=key)
@@ -176,7 +170,7 @@ class SettlementWorkflows(unittest.IsolatedAsyncioTestCase):
         async with db.DBConnection() as conn:
             await conn.execute("UPDATE claim_requests SET approved_at=? WHERE id=?",
                                ((now-timedelta(days=6)).isoformat(), req["id"]))
-        auction = await db.create_auction(100, 2, now.isoformat(), (now+timedelta(hours=12)).isoformat())
+        auction = await db.create_auction(self.guild, 2, now.isoformat(), (now+timedelta(hours=12)).isoformat())
         i = self.staff
         embed, view = await attention_card(i)
         self.assertIn("Offer expiring", embed.description)
@@ -205,11 +199,11 @@ class SettlementWorkflows(unittest.IsolatedAsyncioTestCase):
         now = bank.now()
         async with db.DBConnection() as conn:
             await conn.execute("UPDATE claim_requests SET approved_at=? WHERE land_id=?", (now.isoformat(), land["id"]))
-        await db.create_auction(100, 1, now.isoformat(), (now+timedelta(days=3)).isoformat())
+        await db.create_auction(self.guild, 1, now.isoformat(), (now+timedelta(days=3)).isoformat())
         staff, _ = await attention_card(self.staff)
         self.assertIn("caught up", staff.description)
         self.assertIn("Weekly offer", (await attention_card(self.owner))[0].description)
-        await db.set_config(100, "auction_enabled", "false")
+        await db.set_config(self.guild, "auction_enabled", "false")
         self.assertIn("automation is disabled", (await attention_card(self.staff))[0].description)
 
     async def test_handbook_shortcuts_follow_reader_permissions(self):
@@ -219,7 +213,7 @@ class SettlementWorkflows(unittest.IsolatedAsyncioTestCase):
                   ("civil", "approving-claim-requests", "Weekly claim queue"),
                   ("civil", "civil-settings-and-ledger", "Banner ledger"),
                   ("settlements", "tracking-deliveries", "Banner ledger")]
-        await handbook_store.import_articles(100, [
+        await handbook_store.import_articles(self.guild, [
             dict(book=book, slug=slug, title=slug, summary="Example", pages=["Example"]) for book, slug, _ in guides])
         for _, slug, title in guides:
             _, view = await handbook_browser.render(self.staff, slug=slug)
@@ -250,15 +244,15 @@ class SettlementWorkflows(unittest.IsolatedAsyncioTestCase):
             self.assertIn("37 ems", posted(i)["embed"].description)
             return button(posted(i)["view"], "Confirm creation")
         first, stale = await preview(), await preview()
-        self.assertTrue(await banner_store.pending_creations(100, admin=True))
+        self.assertTrue(await banner_store.pending_creations(self.guild, admin=True))
         await first.callback(i)
         self.assertIn("Delivery is unchanged", posted(i)["content"])
-        self.assertFalse(await banner_store.pending_creations(100, admin=True))
+        self.assertFalse(await banner_store.pending_creations(self.guild, admin=True))
         self.assertEqual((await db.get_ledger_balance(land["id"]))["outstanding"], 1)
         i.id += 1
         await stale.callback(i)
         self.assertIn("changed", posted(i)["content"])
-        self.assertEqual(len((await banner_store.show(100, 900, number, admin=True))["history"]), 1)
+        self.assertEqual(len((await banner_store.show(self.guild, 900, number, admin=True))["history"]), 1)
 
     async def test_prepaid_creation_uses_treasury_and_keeps_delivery_open(self):
         land, number = await self.purchase(payment="bank")
@@ -276,4 +270,8 @@ class SettlementWorkflows(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await db.get_ledger_balance(land["id"]))["outstanding"], 1)
         self.assertNotIn("Banner creation", (await attention_card(i))[0].description)
         with self.assertRaises(ValueError):
-            await costs_card(admin(guild=101), land_id=land["id"])
+            await costs_card(admin(guild=self.other_guild), land_id=land["id"])
+
+
+class SettlementWorkflowsPostgres(SettlementWorkflows):
+    postgres = True
