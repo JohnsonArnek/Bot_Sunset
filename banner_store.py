@@ -190,7 +190,7 @@ async def summary(conn, guild, account_id=None):
     return {key: int(value) for key,value in row.items()}
 
 
-async def status(guild, actor, *, admin, land_name=None, page=1):
+async def status(guild, actor, *, admin, land_name=None, page=1, include_next=False):
     async with bank.write(guild) as conn:
         account_id = None
         if land_name is not None:
@@ -202,7 +202,8 @@ async def status(guild, actor, *, admin, land_name=None, page=1):
         if account_id is not None:
             where += " AND b.land_account_id=?"
             params += (account_id,)
-        rows = await conn.fetchall(batch_query()+where+" ORDER BY b.id DESC LIMIT 3 OFFSET ?", params+((page-1)*3,))
+        rows = await conn.fetchall(batch_query()+where+" ORDER BY b.id DESC LIMIT ? OFFSET ?",
+                                   params+(4 if include_next else 3, (page-1)*3))
         return dict(totals=await summary(conn,guild,account_id),batches=rows,
                     payments=await payment_counts(conn,guild,account["subject_id"] if account_id is not None else None))
 
@@ -241,11 +242,19 @@ async def ledger_receipts(guild, land, page, selected_id):
     query = unpaid_purchase_query(batch_query()+" WHERE b.guild_id=? AND a.subject_id=?")
     async with bank.write(guild) as conn:
         params = (guild,land["land_id"])
-        count = await conn.fetchone(f"SELECT COUNT(*) AS n FROM ({query}) due", params)
+        locate = page is None and selected_id is not None
+        if locate:
+            count = await conn.fetchone(
+                f"SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE id>?) AS newer FROM ({query}) due",
+                (selected_id,) + params)
+            page = 1 + count["newer"] // 10
+        else:
+            count = await conn.fetchone(f"SELECT COUNT(*) AS n FROM ({query}) due", params)
         pages = max(1,(count["n"]+9)//10)
         page = min(max(1,page),pages)
         rows = await conn.fetchall(query+"ORDER BY id DESC LIMIT 10 OFFSET ?", params+((page-1)*10,))
-        selected = next((r for r in rows if r["id"] == selected_id), rows[0] if rows else None)
+        # A receipt link must never silently select another purchase for cash collection.
+        selected = next((r for r in rows if r["id"] == selected_id), rows[0] if rows and not locate else None)
         pickup = 0
         if selected and land["owner_id"] is not None and land["outstanding"] > 0:
             pickup = min(selected["unpaid"], await handover_available(conn,guild,selected))

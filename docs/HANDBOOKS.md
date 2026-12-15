@@ -40,6 +40,11 @@ Keep those identifiers when editing an article that opens a bot screen. Each
 click checks current access and opens a separate private response, so the
 reader can return to the same handbook page.
 
+Bot administration articles can open the private administrator panel,
+bank accounts, official appointments or banner receipts. The panel links
+back to the handbooks under **More screens**. These shortcuts require the
+Discord Administrator permission when clicked.
+
 ## Private article storage
 
 Article titles, summaries and pages live in `sunset_handbooks.articles`, a private

@@ -13,11 +13,22 @@ from cogs.weekly_offers import send_offer_cards
 
 async def send_card(interaction, render):
     card = await render(interaction)
+    if isinstance(card, tuple):
+        card = dict(embed=card[0], view=card[1])
     await interaction.followup.send(**card, ephemeral=True, allowed_mentions=NO_MENTIONS)
 
 
 async def resolve_shortcut(interaction, book, slug, books):
     """Reading an article checks availability. Only invoking its callback opens the screen."""
+    if book == "admin" and book in books and interaction.permissions.administrator:
+        # The dashboard itself opens the handbook browser.
+        from cogs.admin_panel import SCREENS, panel_card
+        screen = {"appointing-officials": "Officials", "creating-claim-banners": "Banner costs",
+                  "administering-the-bank": "Bank accounts"}.get(slug)
+        if screen:
+            return screen, partial(send_card, render=SCREENS[screen])
+        if slug in ("bot-maintenance", "handbook-access"):
+            return "Admin panel", partial(send_card, render=panel_card)
     if (book, slug) == ("citizens", "personal-banking"):
         return "My account", partial(send_card, render=account_card)
     if (book, slug) == ("settlements", "managing-settlement-members"):

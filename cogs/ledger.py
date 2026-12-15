@@ -152,6 +152,10 @@ async def ledger_report(interaction, page, selection):
             if interaction.permissions.administrator and land["payments"].get("due_blocks"):
                 receipts, purchase, pickup, receipt_page, pages = await banner_store.ledger_receipts(
                     guild, land, selection.receipt_page, selection.receipt_id)
+                if selection.receipt_page is None and not purchase:
+                    embed.add_field(name=f"Purchase #{selection.receipt_id}",
+                                    value="No cash is collectible here for this receipt. Choose another unpaid purchase below.",
+                                    inline=False)
             if purchase:
                 terms = f"{purchase['unpaid']:,} × {purchase['sale_unit']:,} = **{purchase['unpaid']*purchase['sale_unit']:,} ems due**"
                 if pickup:

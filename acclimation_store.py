@@ -159,7 +159,7 @@ async def _quest_authority(conn, guild, actor, admin):
         raise ValueError("Only appointed Hands or Discord administrators can manage quests and approve rewards.")
 
 
-async def appoint(guild, actor, member, rank, *, admin):
+async def appoint(guild, actor, member, rank, *, admin, expected_rank=None):
     if not admin:
         raise ValueError("Only Discord administrators can deputize or dismiss Hands and Tribunes.")
     if rank not in ("hand", "tribune", "dismissed"):
@@ -167,6 +167,8 @@ async def appoint(guild, actor, member, rank, *, admin):
     async with _write(guild) as conn:
         now = utc_now().isoformat()
         old = await _rank(conn, guild, member)
+        if expected_rank is not None and (old or "") != expected_rank:
+            raise ValueError("This appointment changed. Review the current rank before trying again.")
         if old == rank or (old is None and rank == "dismissed"):
             raise ValueError("That member already has this appointment status.")
         if rank == "dismissed":
@@ -180,16 +182,16 @@ async def appoint(guild, actor, member, rank, *, admin):
                            "VALUES (?,?,?,?,?)", (guild, member, rank, actor, now))
 
 
-async def officials(guild, page=1):
+async def officials(guild, page=1, *, include_next=False):
     async with db.DBConnection() as conn:
-        return await conn.fetchall(f"SELECT * FROM {_table('officials')} WHERE guild_id=? ORDER BY rank,user_id LIMIT 10 OFFSET ?",
-                                   (guild, (page - 1) * 10))
+        return await conn.fetchall(f"SELECT * FROM {_table('officials')} WHERE guild_id=? ORDER BY rank,user_id LIMIT ? OFFSET ?",
+                                   (guild, 11 if include_next else 10, (page - 1) * 10))
 
 
-async def appointments(guild, page=1):
+async def appointments(guild, page=1, *, include_next=False):
     async with db.DBConnection() as conn:
-        return await conn.fetchall(f"SELECT * FROM {_table('appointments')} WHERE guild_id=? ORDER BY id DESC LIMIT 10 OFFSET ?",
-                                   (guild, (page - 1) * 10))
+        return await conn.fetchall(f"SELECT * FROM {_table('appointments')} WHERE guild_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
+                                   (guild, 11 if include_next else 10, (page - 1) * 10))
 
 
 async def _total(conn, guild, member):
