@@ -190,10 +190,26 @@ async def summary(conn, guild, account_id=None):
     return {key: int(value) for key,value in row.items()}
 
 
-async def status(guild, actor, *, admin, land_name=None, page=1, include_next=False):
+async def pending_creations(guild, *, admin):
+    bank.require_admin(admin)
+    async with db.DBConnection() as conn:
+        return await conn.fetchall(
+            "SELECT id,land_id,land_name,blocks-created AS pending FROM (" + batch_query() +
+            "WHERE b.guild_id=?) purchases WHERE created<blocks ORDER BY id", (guild,))
+
+
+async def status(guild, actor, *, admin, land_name=None, land_id=None, page=1, include_next=False):
     async with bank.write(guild) as conn:
         account_id = None
-        if land_name is not None:
+        if land_id is not None:
+            bank.require_admin(admin)
+            account = await conn.fetchone(
+                f"SELECT * FROM {bank.table('accounts')} WHERE guild_id=? AND kind='land' AND subject_id=?",
+                (guild, land_id))
+            if not account:
+                raise ValueError("This settlement has no banner purchases yet.")
+            account_id = account["id"]
+        elif land_name is not None:
             account = await bank._target(conn,guild,actor,admin=admin,land_name=land_name)
             account_id = account["id"]
         elif not admin:
@@ -308,6 +324,16 @@ async def handover_available(conn, guild, row):
     return max(0, int(min(counts["balance"], receipt_balance)))
 
 
+def creation_amounts(row, blocks, land_payment):
+    """Share the exact debits between the private confirmation and the transaction."""
+    premium = row["premium_unit"]*blocks
+    land_due = (row["land_unit"]-row["prepaid_unit"])*blocks + premium
+    physical = land_due if land_payment == "physical" else 0
+    central_share = (row["unit_cost"]-row["land_unit"])*blocks
+    treasury_debit = central_share+row["prepaid_unit"]*blocks - premium
+    return land_due-physical, treasury_debit, physical, central_share
+
+
 async def create(guild, actor, purchase_id, blocks, reason, *, admin, request_id, land_payment="bank",
                  delivery_land_id=None, delivery_note=None, expected_created=None, expected_revision=None):
     bank.require_admin(admin)
@@ -355,12 +381,7 @@ async def create(guild, actor, purchase_id, blocks, reason, *, admin, request_id
                 raise ValueError(f"Only {available:,} banners can be matched to an open delivery for purchase #{purchase_id}. "
                                  "Check /ledger history. If delivery was recorded, confirm cash with /banner create land_payment:physical. "
                                  "Use /ledger deliver only for a delivery still missing from the ledger.")
-        premium = row["premium_unit"]*blocks
-        land_due = (row["land_unit"]-row["prepaid_unit"])*blocks + premium
-        physical = land_due if land_payment == "physical" else 0
-        land_debit = land_due-physical
-        central_share = (row["unit_cost"]-row["land_unit"])*blocks
-        treasury_debit = central_share+row["prepaid_unit"]*blocks - premium
+        land_debit, treasury_debit, physical, central_share = creation_amounts(row, blocks, land_payment)
         entries = []
         for account_id,amount,label in ((row["land_account_id"],land_debit,"Land"),
                                         (row["treasury_account_id"],treasury_debit,"Central treasury")):

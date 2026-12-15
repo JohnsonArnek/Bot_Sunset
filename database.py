@@ -538,13 +538,54 @@ async def get_staff_role_id(guild_id: int) -> int:
 # ── Land helpers ──────────────────────────────────────────────────────
 
 async def create_land(guild_id: int, name: str, owner_id: int, chunks: int = 0) -> int:
-    now = datetime.now(timezone.utc).isoformat()
-    async with DBConnection() as conn:
-        row = await conn.execute_returning_one(
-            "INSERT INTO lands (guild_id, name, owner_id, chunks, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
-            (guild_id, name, owner_id, chunks, now),
-        )
-        return row["id"]
+    return (await register_land(guild_id, name, owner_id, chunks))["id"]
+
+
+async def register_land(guild_id, name, owner, chunks):
+    """Serialize names and owners with other settlement and bank changes in this guild."""
+    import bank_store as bank
+    name = name.strip()
+    if not name or not 0 <= chunks <= 2_147_483_647:
+        raise ValueError("Provide a settlement name and a valid nonnegative chunk count.")
+    async with bank.write(guild_id) as conn:
+        if await conn.fetchone("SELECT 1 FROM lands WHERE guild_id=? AND LOWER(name)=LOWER(?)", (guild_id, name)):
+            raise ValueError("A settlement with that name already exists here.")
+        if await conn.fetchone("SELECT 1 FROM lands WHERE guild_id=? AND owner_id=?", (guild_id, owner)):
+            raise ValueError("That player already owns a settlement here.")
+        return await conn.execute_returning_one(
+            "INSERT INTO lands (guild_id,name,owner_id,chunks,created_at) VALUES (?,?,?,?,?) RETURNING *",
+            (guild_id, name, owner, chunks, bank.now().isoformat()))
+
+
+async def revise_land(guild, actor, previous, field, target, *, staff):
+    """Compare the confirmed values under lock. Never overwrite another editor's changes."""
+    import bank_store as bank
+    if field not in ("chunks", "bonus_members", "owner_id") or type(target) is not int:
+        raise ValueError("Invalid settlement change.")
+    transfer = field == "owner_id"
+    if not transfer and not 0 <= target <= 2_147_483_647:
+        raise ValueError("The new count must be between 0 and 2,147,483,647.")
+    async with bank.write(guild) as conn:
+        lock = " FOR UPDATE" if IS_POSTGRES else ""
+        key = (guild, previous["id"])
+        land = await conn.fetchone("SELECT * FROM lands WHERE guild_id=? AND id=?" + lock, key)
+        if not land or previous["guild_id"] != guild:
+            raise ValueError("This settlement is no longer registered here.")
+        if not staff and not (transfer and land["owner_id"] == actor):
+            raise ValueError("You no longer have permission for this change.")
+        if any(land[k] != previous[k] for k in ("name", "owner_id", field)):
+            raise ValueError("This settlement changed. Reopen its settings before trying again.")
+        if land[field] == target:
+            raise ValueError("That value is already in effect.")
+        if transfer:
+            if await conn.fetchone("SELECT 1 FROM lands WHERE guild_id=? AND owner_id=?", (guild, target)):
+                raise ValueError("That player already owns a settlement here.")
+            await conn.execute("DELETE FROM officers WHERE land_id=? AND user_id=?", (land["id"], target))
+            await conn.execute("DELETE FROM members WHERE land_id=? AND user_id=?", (land["id"], target))
+            await conn.execute("UPDATE claim_requests SET offer_notified_at=NULL WHERE land_id=? AND status='approved'",
+                               (land["id"],))
+        return await conn.execute_returning_one(
+            f"UPDATE lands SET {field}=? WHERE guild_id=? AND id=? RETURNING *", (target,) + key)
 
 
 async def get_land_by_owner(guild_id: int, owner_id: int) -> dict | None:
@@ -1243,10 +1284,13 @@ async def record_ledger_entry(conn, land_id, guild_id, kind, blocks, note, actor
     return row["id"]
 
 
-async def add_ledger_owed(land_id: int, guild_id: int, blocks: int, note: str = None, recorded_by: int = None):
+async def add_ledger_owed(land_id: int, guild_id: int, blocks: int, note: str = None, recorded_by: int = None,
+                          *, expected_revision=None):
     """Record that a land is owed N blocks (e.g. rotation accepted)."""
     import bank_store
     async with bank_store.write(guild_id) as conn:
+        if expected_revision is not None:
+            await check_delivery_snapshot(conn, guild_id, land_id, None, expected_revision)
         await record_ledger_entry(conn,land_id,guild_id,"owed",blocks,note,recorded_by,bank_store.now())
 
 
@@ -1257,7 +1301,7 @@ async def check_delivery_snapshot(conn, guild_id, land_id, blocks, revision):
         "WHERE l.guild_id=? AND l.id=? GROUP BY l.id", (guild_id,land_id))
     if not row or (row["revision"] or 0) != revision:
         raise ValueError("The delivery ledger has changed. Refresh the settlement before recording another delivery.")
-    if not 1 <= blocks <= (row["outstanding"] or 0):
+    if blocks is not None and not 1 <= blocks <= (row["outstanding"] or 0):
         raise ValueError("Choose a quantity within the banners still awaiting delivery.")
 
 
@@ -1291,12 +1335,12 @@ async def get_ledger_balance(land_id: int) -> dict:
         }
 
 
-async def get_ledger_history(land_id: int, limit: int = 10) -> list[dict]:
+async def get_ledger_history(land_id: int, limit: int | None = 10) -> list[dict]:
     """Return the last N ledger entries for a land, newest first."""
     async with DBConnection() as conn:
         return await conn.fetchall(
-            "SELECT * FROM block_ledger WHERE land_id = ? ORDER BY id DESC LIMIT ?",
-            (land_id, limit),
+            "SELECT * FROM block_ledger WHERE land_id = ? ORDER BY id DESC" + (" LIMIT ?" if limit is not None else ""),
+            (land_id, limit) if limit is not None else (land_id,),
         )
 
 

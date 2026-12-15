@@ -17,9 +17,34 @@ so you can return to the same panel.
 
 **Browse commands by group** lists the registered slash commands, their required
 inputs and shortcuts to related screens. The directory includes commands that
-still need to be typed, such as `/config set`, `/banner create`, auction and
+still need to be typed, such as `/config set`, auction and
 rotation changes, and server resets. Opening a group runs none of its commands.
 Individual screens retain their normal permissions and confirmations.
+
+## Settlement administration
+
+Open **Start here → Needs my attention**. Staff see shortcuts to **Settlements**,
+**Claim queue** and **Delivery ledger** even when their list is empty. Selecting
+an item opens a separate private screen. Refresh the list after completing work.
+
+| Screen | Available actions |
+| --- | --- |
+| Settlements | Staff can register a settlement by choosing its owner, name and starting chunks. |
+| Settlement settings | Staff can set territory and additional residents or enter a change such as `+3` or `-2`. Additional residents count toward population without changing Discord membership. |
+| Transfer ownership | Staff or the owner can review and confirm a new owner. The bank, delivery history and purchases stay with the settlement. |
+| View delivery | Owners and officers can browse delivery history. Staff can record deliveries and add owed entries with a correction reason. |
+| Banner purchases | Administrators can open a settlement's receipts from its private profile or ledger. Review the quantity, payment method and exact bank changes before confirming creation. |
+
+Recording creation alone leaves delivery outstanding. To hand over banners and
+receive payment together, use **Deliver and collect cash** in the ledger.
+**Confirm cash only** settles the selected purchase without recording delivery.
+
+Staff see a single summary for pending claims. Normal weekly allocation remains
+automatic. Offers appear for their owner and also for staff in the final 48 hours.
+Staff can inspect auctions in their final 24 hours, after the deadline, or when
+automation is disabled or the closing time is invalid. Administrators also see
+uncreated purchases, including bank-paid receipts. Alerts appear on demand and
+do not send any additional messages.
 
 ## Discord handbooks
 

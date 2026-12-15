@@ -45,6 +45,11 @@ bank accounts, official appointments or banner receipts. The panel links
 back to the handbooks under **More screens**. These shortcuts require the
 Discord Administrator permission when clicked.
 
+The introductory article links to **Needs my attention**. Civil administration
+guides link to the settlement directory, claim queue and delivery ledger.
+The delivery guide opens a reader's settlement history or the staff ledger,
+depending on current permissions.
+
 ## Private article storage
 
 Article titles, summaries and pages live in `sunset_handbooks.articles`, a private

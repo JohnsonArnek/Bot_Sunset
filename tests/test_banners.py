@@ -583,7 +583,9 @@ class BannerSQLite(BannerContract,unittest.IsolatedAsyncioTestCase):
             await form.on_submit(i)
             self.assertIn("payment only",i.edit_original_response.await_args.kwargs["content"])
             view = i.edit_original_response.await_args.kwargs["view"]
-            self.assertEqual(set(view.children),{view.refresh,view.back})
+            self.assertEqual({button.label for button in set(view.children)-{view.refresh,view.back}},
+                             {"Settlement","Delivery history","Banner purchases","Add owed entry"})
+            self.assertTrue({view.refresh,view.back}.issubset(view.children))
         current, = await db.get_all_ledger_status(self.guild,land["id"])
         self.assertEqual((current["total_delivered"],current["payments"]["physical_ems"]),(2,74))
 
