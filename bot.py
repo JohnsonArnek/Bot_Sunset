@@ -72,6 +72,7 @@ EXTENSIONS = [
     "cogs.bank",
     "cogs.banners",
     "cogs.libraries",
+    "cogs.admin_panel",
 ]
 
 

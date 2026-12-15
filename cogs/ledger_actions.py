@@ -12,7 +12,7 @@ from cogs.report_view import NO_MENTIONS, ReportView, clip
 
 class SettlementSelection(NamedTuple):
     land_id: int
-    receipt_page: int = 1
+    receipt_page: int | None = 1  # None locates the receipt across all pages.
     receipt_id: int | None = None
 
 
@@ -40,7 +40,7 @@ class SettlementActions(ReportView):
             self.remove_item(control)
             control.row = 4
             self.add_item(control)
-        if len(receipts) > 1:
+        if len(receipts) > 1 or (receipts and purchase is None):
             self.add_item(ReceiptSelect(receipts, selected.receipt_id))
         if land["owner_id"] is None or land["outstanding"] <= 0:
             self.remove_item(self.deliver)

@@ -1,5 +1,26 @@
 # Sunset bot
 
+## Administrator panel
+
+Discord administrators can run `/admin panel` in a server. The private panel
+expires after ten minutes of inactivity. The home screen counts pending claims, deeds
+awaiting review, undelivered banners and outstanding manual payments.
+**Refresh** updates the counts. Each shortcut opens a separate private screen
+so you can return to the same panel.
+
+| Start here | What you can do |
+| --- | --- |
+| Needs attention, Claim queue, Delivery ledger | Review work, approve or deny requests, record deliveries and confirm cash payments |
+| Settlements, Bank accounts, Banner costs | Open a land, manage accounts, inspect purchase receipts and follow them to the settlement ledger |
+| Open quests, Officials, Military depots | Manage quests, appoint or dismiss Hands and Tribunes, manage stock and plan transport |
+| More screens | Open member management, treasury, distribution, deed reviews, honours, transport, server settings or handbooks |
+
+**Browse commands by group** lists the registered slash commands, their required
+inputs and shortcuts to related screens. The directory includes commands that
+still need to be typed, such as `/config set`, `/banner create`, auction and
+rotation changes, and server resets. Opening a group runs none of its commands.
+Individual screens retain their normal permissions and confirmations.
+
 ## Discord handbooks
 
 Use `/sunset help` for a private library matched to your server responsibilities,
