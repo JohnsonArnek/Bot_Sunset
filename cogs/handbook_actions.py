@@ -33,6 +33,9 @@ async def resolve_shortcut(interaction, book, slug, books):
             return "Settlements", partial(send_card, render=partial(staff_screen, screen="lands"))
         if slug == "approving-claim-requests":
             return "Claim queue", partial(send_card, render=partial(staff_screen, screen="queue"))
+        if slug == "reserve-and-weekly-distribution":
+            from cogs.claim_banners import management
+            return "Claim banners", partial(send_card, render=management)
         if slug == "civil-settings-and-ledger":
             return "Delivery ledger", partial(send_card, render=partial(ledger_report, page=1, selection=None))
     if (book, slug) == ("settlements", "tracking-deliveries"):

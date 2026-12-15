@@ -11,6 +11,7 @@ from discord.ext import commands
 import database as db
 import banner_account
 import banner_store
+import banner_pools
 
 VALID_KEYS = {
     "full_block_cost": "Banner creation cost and full claim price (administrator setting)",
@@ -64,7 +65,7 @@ class ConfigCog(commands.GroupCog, name="config"):
         if not await _is_staff(interaction):
             return await interaction.followup.send("🔒 Staff only.", ephemeral=True)
 
-        if key.value in ("full_block_cost", "weekly_blocks"):
+        if key.value in ("full_block_cost", "weekly_blocks", "protected_min"):
             try:
                 amount = int(value)
             except ValueError:
@@ -72,17 +73,14 @@ class ConfigCog(commands.GroupCog, name="config"):
             try:
                 if key.value == "full_block_cost":
                     await banner_store.cost(interaction.guild_id, admin=interaction.user.guild_permissions.administrator, amount=amount)
+                elif key.value == "protected_min":
+                    await banner_pools.adjust(interaction.guild_id, "minimum", amount)
                 else:
                     await banner_account.set_weekly_production(interaction.guild_id, amount)
             except ValueError as exc:
                 return await interaction.followup.send(str(exc), ephemeral=True)
         else:
             await db.set_config(interaction.guild_id, key.value, value)
-        if key.value == "protected_min":
-            try:
-                await db.update_protected_min(interaction.guild_id, int(value))
-            except ValueError:
-                pass
 
         embed = discord.Embed(title="⚙️ Config Updated", colour=discord.Colour.blurple())
         embed.add_field(name="Key", value=f"`{key.value}`", inline=True)

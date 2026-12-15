@@ -12,6 +12,7 @@ import quest_submissions as deeds
 import weekly_claims as weekly
 from cogs.ledger import _is_staff, ledger_report
 from cogs.admin_actions import receipt_card
+from cogs.claim_banners import management as claim_banners
 from cogs.private_screen import ScreenLink, open_private
 from cogs.queue_cog import queue_card
 from cogs.settlement_profile import directory_card, profile_card
@@ -153,5 +154,6 @@ async def attention_card(interaction, page=1, selection=None):
     if staff:
         view.add_item(ScreenLink("Settlements", partial(staff_screen, screen="lands"), row=2))
         view.add_item(ScreenLink("Claim queue", partial(staff_screen, screen="queue"), row=2))
+        view.add_item(ScreenLink("Claim banners", claim_banners, row=2))
         view.add_item(ScreenLink("Delivery ledger", partial(ledger_report, page=1, selection=None), row=2))
     return embed, view

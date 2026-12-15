@@ -128,12 +128,15 @@ async def allocate(conn, guild, land_id, kind, price, blocks, *, actor, note=Non
     return land["chunks"]
 
 
-async def strategic_grant(guild, land_id, actor, request_id):
+async def strategic_grant(guild, land_id, actor, request_id, *, expected=None):
     async with bank.write(guild) as conn:
         prior = await conn.fetchone(f"SELECT 1 FROM {banners.table('sales')} WHERE guild_id=? AND source='grant' AND source_id=?",
                                     (guild, request_id))
         if prior:
             raise ValueError("This strategic grant was already recorded.")
+        if expected is not None:
+            from banner_pools import locked
+            await locked(conn, guild, expected)
         reserve = await conn.execute_returning_one(
             "UPDATE reserve SET total_blocks=total_blocks-1 WHERE guild_id=? AND total_blocks>protected_min RETURNING total_blocks",
             (guild,))
